@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>جستجوی برگه MSDS</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', Tahoma, sans-serif;
+      background: linear-gradient(135deg, #1a1a2e, #16213e, #0f3460);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 40px 20px;
+      color: #eee;
+    }
+
+    h1 {
+      font-size: 2rem;
+      margin-bottom: 10px;
+      color: #e94560;
+      text-shadow: 0 0 20px rgba(233,69,96,0.5);
+    }
+
+    p.subtitle {
+      color: #aaa;
+      margin-bottom: 30px;
+      font-size: 0.95rem;
+    }
+
+    .search-box {
+      width: 100%;
+      max-width: 500px;
+      position: relative;
+      margin-bottom: 30px;
+    }
+
+    .search-box input {
+      width: 100%;
+      padding: 15px 20px;
+      font-size: 1.1rem;
+      border-radius: 50px;
+      border: 2px solid #e94560;
+      background: rgba(255,255,255,0.05);
+      color: #fff;
+      outline: none;
+      transition: 0.3s;
+      direction: rtl;
+      text-align: right;
+    }
+
+    .search-box input:focus {
+      background: rgba(255,255,255,0.1);
+      box-shadow: 0 0 20px rgba(233,69,96,0.3);
+    }
+
+    .search-box input::placeholder { color: #888; }
+
+    #status {
+      color: #aaa;
+      margin-bottom: 20px;
+      font-size: 0.9rem;
+    }
+
+    #results {
+      width: 100%;
+      max-width: 900px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 20px;
+    }
+
+    .card {
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(233,69,96,0.3);
+      border-radius: 15px;
+      padding: 15px;
+      text-align: center;
+      transition: 0.3s;
+      cursor: pointer;
+    }
+
+    .card:hover {
+      transform: translateY(-5px);
+      border-color: #e94560;
+      box-shadow: 0 10px 30px rgba(233,69,96,0.2);
+    }
+
+    .card img {
+      width: 100%;
+      height: 160px;
+      object-fit: contain;
+      border-radius: 10px;
+      background: rgba(255,255,255,0.03);
+      margin-bottom: 10px;
+    }
+
+    .card .name {
+      font-size: 0.9rem;
+      color: #ccc;
+      word-break: break-all;
+    }
+
+    /* Modal */
+    #modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.85);
+      z-index: 999;
+      justify-content: center;
+      align-items: center;
+      flex-direction: column;
+      padding: 20px;
+    }
+
+    #modal.active { display: flex; }
+
+    #modal img {
+      max-width: 90vw;
+      max-height: 80vh;
+      border-radius: 10px;
+      box-shadow: 0 0 40px rgba(233,69,96,0.4);
+    }
+
+    #modal .close-btn {
+      margin-top: 20px;
+      padding: 10px 30px;
+      background: #e94560;
+      color: white;
+      border: none;
+      border-radius: 30px;
+      cursor: pointer;
+      font-size: 1rem;
+    }
+
+    #modal .modal-name {
+      color: #eee;
+      margin-top: 10px;
+      font-size: 1rem;
+    }
+
+    .no-result {
+      color: #888;
+      font-size: 1rem;
+      margin-top: 20px;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>🔍 جستجوی برگه MSDS</h1>
+  <p class="subtitle">اسم ماده را تایپ کنید تا فرم MSDS آن نمایش داده شود</p>
+
+  <div class="search-box">
+    <input type="text" id="searchInput" placeholder="مثلاً: اسید سولفوریک ..." oninput="filterImages()" />
+  </div>
+
+  <div id="status">در حال بارگذاری لیست فایل‌ها...</div>
+  <div id="results"></div>
+
+  <!-- Modal -->
+  <div id="modal">
+    <img id="modalImg" src="" alt="MSDS" />
+    <div class="modal-name" id="modalName"></div>
+    <button class="close-btn" onclick="closeModal()">بستن ✕</button>
+  </div>
+
+  <script>
+    const GITHUB_USER = 'omidmehmandar';
+    const GITHUB_REPO = 'MSDS';
+    const API_URL = `https://api.github.com/repos/${GITHUB_USER}/${GITHUB_REPO}/contents/`;
+    const RAW_BASE = `https://raw.githubusercontent.com/${GITHUB_USER}/${GITHUB_REPO}/main/`;
+
+    let allImages = [];
+
+    async function loadImages() {
+      try {
+        const res = await fetch(API_URL);
+        if (!res.ok) throw new Error('خطا در دریافت اطلاعات');
+        const files = await res.json();
+
+        allImages = files.filter(f =>
+          /\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(f.name)
+        );
+
+        document.getElementById('status').textContent =
+          `✅ ${allImages.length} فایل پیدا شد`;
+
+        renderCards(allImages);
+      } catch (e) {
+        document.getElementById('status').textContent = '❌ خطا در بارگذاری: ' + e.message;
+      }
+    }
+
+    function renderCards(images) {
+      const container = document.getElementById('results');
+      if (images.length === 0) {
+        container.innerHTML = '<p class="no-result">نتیجه‌ای پیدا نشد 🔎</p>';
+        return;
+      }
+      container.innerHTML = images.map(img => `
+        <div class="card" onclick="openModal('${RAW_BASE + encodeURIComponent(img.name)}', '${img.name}')">
+          <img src="${RAW_BASE + encodeURIComponent(img.name)}" alt="${img.name}" loading="lazy" />
+          <div class="name">${img.name.replace(/\.[^.]+$/, '')}</div>
+        </div>
+      `).join('');
+    }
+
+    function filterImages() {
+      const query = document.getElementById('searchInput').value.trim().toLowerCase();
+      if (!query) {
+        renderCards(allImages);
+        return;
+      }
+      const filtered = allImages.filter(img =>
+        img.name.toLowerCase().includes(query)
+      );
+      renderCards(filtered);
+    }
+
+    function openModal(src, name) {
+      document.getElementById('modalImg').src = src;
+      document.getElementById('modalName').textContent = name.replace(/\.[^.]+$/, '');
+      document.getElementById('modal').classList.add('active');
+    }
+
+    function closeModal() {
+      document.getElementById('modal').classList.remove('active');
+      document.getElementById('modalImg').src = '';
+    }
+
+    document.getElementById('modal').addEventListener('click', function(e) {
+      if (e.target === this) closeModal();
+    });
+
+    loadImages();
+  </script>
+</body>
+</html>
